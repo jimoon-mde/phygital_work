@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Valhalla Local Map - Pedestrian Cost Control</title>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  />
+
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: sans-serif; display: flex; height: 100vh; }
+    
+    #map { 
+      flex: 1; 
+      height: 100vh;
+      transition: margin-left 0.3s ease;
+    }
+    
+    #controlPanel {
+      width: 0;
+      overflow: hidden;
+      background: #f5f5f5;
+      transition: width 0.3s ease;
+      box-shadow: 2px 0 5px rgba(0,0,0,0.1);
+    }
+    
+    #controlPanel.open {
+      width: 400px;
+      overflow-y: auto;
+    }
+    
+    #panel {
+      height: 60px;
+      padding: 8px;
+      background: #333;
+      color: white;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    
+    #toggleBtn {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      cursor: pointer;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+    
+    #toggleBtn:hover {
+      background: #45a049;
+    }
+    
+    input[type="text"] { 
+      width: 180px; 
+      padding: 4px;
+    }
+    
+    #routeBtn {
+      background: #2196F3;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      cursor: pointer;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+    
+    #routeBtn:hover {
+      background: #0b7dda;
+    }
+
+    .control-section {
+      padding: 15px;
+      border-bottom: 1px solid #ddd;
+    }
+
+    .control-section h3 {
+      margin: 0 0 10px 0;
+      font-size: 14px;
+      color: #333;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .control-group {
+      margin-bottom: 12px;
+    }
+
+    .control-group label {
+      display: block;
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 4px;
+      font-weight: 500;
+    }
+
+    .control-group input[type="range"] {
+      width: 100%;
+      margin: 5px 0;
+    }
+
+    .control-group input[type="number"] {
+      width: 100%;
+      padding: 6px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+
+    .control-group .value-display {
+      font-size: 11px;
+      color: #888;
+      margin-top: 2px;
+    }
+
+    .control-group select {
+      width: 100%;
+      padding: 6px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+
+    .section-divider {
+      height: 1px;
+      background: #ddd;
+      margin: 10px 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="controlPanel">
+    <div class="control-section">
+      <h3>📍 Basic Settings</h3>
+      <div class="control-group">
+        <label>Pedestrian Type</label>
+        <select id="pedestrianType">
+          <option value="foot">Foot</option>
+          <option value="wheelchair">Wheelchair</option>
+          <option value="blind">Blind</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <div class="control-section">
+      <h3>⚡ Speed & Distance</h3>
+      <div class="control-group">
+        <label>Walking Speed (km/h)</label>
+        <input type="range" id="walkingSpeed" min="0.5" max="25" step="0.1" value="5.1">
+        <div class="value-display">Current: <span id="walkingSpeedValue">5.1</span> km/h</div>
+      </div>
+      <div class="control-group">
+        <label>Max Distance (m)</label>
+        <input type="number" id="maxDistance" min="0" max="100000" value="100000">
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <div class="control-section">
+      <h3>🚶 Penalties</h3>
+      <div class="control-group">
+        <label>Step Penalty (seconds)</label>
+        <input type="range" id="stepPenalty" min="0" max="600" step="1" value="30">
+        <div class="value-display">Current: <span id="stepPenaltyValue">30</span> seconds</div>
+      </div>
+      <div class="control-group">
+        <label>Elevator Penalty (seconds)</label>
+        <input type="range" id="elevatorPenalty" min="0" max="100" step="0.5" value="5">
+        <div class="value-display">Current: <span id="elevatorPenaltyValue">5</span> seconds</div>
+      </div>
+      <div class="control-group">
+        <label>Gate Penalty (seconds)</label>
+        <input type="range" id="gatePenalty" min="0" max="100" step="1" value="10">
+        <div class="value-display">Current: <span id="gatePenaltyValue">10</span> seconds</div>
+      </div>
+      <div class="control-group">
+        <label>Service Penalty (seconds)</label>
+        <input type="range" id="servicePenalty" min="0" max="100" step="0.5" value="0">
+        <div class="value-display">Current: <span id="servicePenaltyValue">0</span> seconds</div>
+      </div>
+      <div class="control-group">
+        <label>Country Crossing Penalty (seconds)</label>
+        <input type="range" id="countryCrossingPenalty" min="0" max="5000" step="10" value="0">
+        <div class="value-display">Current: <span id="countryCrossingPenaltyValue">0</span> seconds</div>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <div class="control-section">
+      <h3>🎯 Factors</h3>
+      <div class="control-group">
+        <label>Walkway Factor</label>
+        <input type="range" id="walkwayFactor" min="0.1" max="10" step="0.1" value="1.0">
+        <div class="value-display">Current: <span id="walkwayFactorValue">1.0</span></div>
+      </div>
+      <div class="control-group">
+        <label>Sidewalk Factor</label>
+        <input type="range" id="sidewalkFactor" min="0.1" max="10" step="0.1" value="1.0">
+        <div class="value-display">Current: <span id="sidewalkFactorValue">1.0</span></div>
+      </div>
+      <div class="control-group">
+        <label>Alley Factor</label>
+        <input type="range" id="alleyFactor" min="0.1" max="10" step="0.1" value="2.0">
+        <div class="value-display">Current: <span id="alleyFactorValue">2.0</span></div>
+      </div>
+      <div class="control-group">
+        <label>Driveway Factor</label>
+        <input type="range" id="drivewayFactor" min="0.1" max="10" step="0.1" value="5.0">
+        <div class="value-display">Current: <span id="drivewayFactorValue">5.0</span></div>
+      </div>
+      <div class="control-group">
+        <label>Mode Factor</label>
+        <input type="range" id="modeFactor" min="0.1" max="100" step="0.1" value="1.5">
+        <div class="value-display">Current: <span id="modeFactorValue">1.5</span></div>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <div class="control-section">
+      <h3>🏔️ Grade & Hiking</h3>
+      <div class="control-group">
+        <label>Max Grade (%)</label>
+        <input type="range" id="maxGrade" min="0" max="90" step="1" value="90">
+        <div class="value-display">Current: <span id="maxGradeValue">90</span>%</div>
+      </div>
+      <div class="control-group">
+        <label>Use Hills (0=avoid, 1=prefer)</label>
+        <input type="range" id="useHills" min="0" max="1" step="0.05" value="0.5">
+        <div class="value-display">Current: <span id="useHillsValue">0.5</span></div>
+      </div>
+      <div class="control-group">
+        <label>Max Hiking Difficulty</label>
+        <select id="maxHikingDifficulty">
+          <option value="0">None</option>
+          <option value="1" selected>Hiking (T1)</option>
+          <option value="2">Mountain Hiking (T2)</option>
+          <option value="3">Demanding Mountain Hiking (T3)</option>
+          <option value="4">Alpine Hiking (T4)</option>
+          <option value="5">Demanding Alpine Hiking (T5)</option>
+          <option value="6">Difficult Alpine Hiking (T6)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <div class="control-section">
+      <h3>🚌 Transit</h3>
+      <div class="control-group">
+        <label>Transit Start/End Max Distance (m)</label>
+        <input type="number" id="transitStartEndMaxDistance" min="0" max="100000" value="2415">
+      </div>
+      <div class="control-group">
+        <label>Transit Transfer Max Distance (m)</label>
+        <input type="number" id="transitTransferMaxDistance" min="0" max="50000" value="805">
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <div class="control-section">
+      <h3>🚢 Other Options</h3>
+      <div class="control-group">
+        <label>Use Ferry</label>
+        <input type="range" id="useFerry" min="0" max="1" step="0.1" value="1.0">
+        <div class="value-display">Current: <span id="useFerryValue">1.0</span></div>
+      </div>
+      <div class="control-group">
+        <label>Use Living Streets</label>
+        <input type="range" id="useLivingStreets" min="0" max="1" step="0.1" value="0.6">
+        <div class="value-display">Current: <span id="useLivingStreetsValue">0.6</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="flex: 1; display: flex; flex-direction: column;">
+    <div id="panel">
+      <button id="toggleBtn">⚙️ Cost Settings</button>
+      <label style="color: white; margin-left: 10px;">Server:
+        <input id="server" value="http://localhost:8002" style="width: 200px; margin-left: 5px;">
+      </label>
+      <label style="color: white; margin-left: 10px;">Start (lat,lon):
+        <input id="start" value="42.3601,-71.0589" style="margin-left: 5px;">
+      </label>
+      <label style="color: white; margin-left: 10px;">End (lat,lon):
+        <input id="end" value="42.3736,-71.1097" style="margin-left: 5px;">
+      </label>
+      <label style="color: white; margin-left: 10px;">Alternates:
+        <input id="alternates" type="number" min="0" max="10" value="0" style="width: 50px; margin-left: 5px;">
+      </label>
+      <button id="routeBtn">📍 Find Route</button>
+      <span style="color: #ccc; margin-left: 15px; font-size: 12px;">
+        💡 Click map to set start | Shift+Click or Right-click for end
+      </span>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    // Create map
+    const map = L.map('map').setView([42.36, -71.06], 13);
+
+    // Add OSM tile layer
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    // Route visualization layers
+    let routeLayers = [];
+    let startMarker = null;
+    let endMarker = null;
+    
+    // Route colors for alternates
+    const routeColors = [
+      '#FF0000', // Red - optimal route
+      '#0000FF', // Blue - alternate 1
+      '#00FF00', // Green - alternate 2
+      '#FF00FF', // Magenta - alternate 3
+      '#00FFFF', // Cyan - alternate 4
+      '#FFFF00', // Yellow - alternate 5
+      '#FFA500', // Orange - alternate 6
+      '#800080', // Purple - alternate 7
+      '#FFC0CB', // Pink - alternate 8
+      '#A52A2A', // Brown - alternate 9
+      '#008000', // Dark Green - alternate 10
+      '#808080', // Gray - fallback
+    ];
+    
+    // Route info panel
+    let routeInfoPanel = null;
+    
+    // Start and end coordinates
+    let startCoords = null;
+    let endCoords = null;
+
+    // Control panel toggle
+    const controlPanel = document.getElementById('controlPanel');
+    const toggleBtn = document.getElementById('toggleBtn');
+    toggleBtn.onclick = () => {
+      controlPanel.classList.toggle('open');
+      toggleBtn.textContent = controlPanel.classList.contains('open') ? '⚙️ Cost Settings ▲' : '⚙️ Cost Settings';
+    };
+
+    // Setup real-time value updates for range inputs
+    function setupRangeInputs() {
+      const rangeInputs = [
+        { id: 'walkingSpeed', valueId: 'walkingSpeedValue', decimals: 1 },
+        { id: 'stepPenalty', valueId: 'stepPenaltyValue', decimals: 0 },
+        { id: 'elevatorPenalty', valueId: 'elevatorPenaltyValue', decimals: 1 },
+        { id: 'gatePenalty', valueId: 'gatePenaltyValue', decimals: 0 },
+        { id: 'servicePenalty', valueId: 'servicePenaltyValue', decimals: 1 },
+        { id: 'countryCrossingPenalty', valueId: 'countryCrossingPenaltyValue', decimals: 0 },
+        { id: 'walkwayFactor', valueId: 'walkwayFactorValue', decimals: 1 },
+        { id: 'sidewalkFactor', valueId: 'sidewalkFactorValue', decimals: 1 },
+        { id: 'alleyFactor', valueId: 'alleyFactorValue', decimals: 1 },
+        { id: 'drivewayFactor', valueId: 'drivewayFactorValue', decimals: 1 },
+        { id: 'modeFactor', valueId: 'modeFactorValue', decimals: 1 },
+        { id: 'maxGrade', valueId: 'maxGradeValue', decimals: 0 },
+        { id: 'useHills', valueId: 'useHillsValue', decimals: 2 },
+        { id: 'useFerry', valueId: 'useFerryValue', decimals: 1 },
+        { id: 'useLivingStreets', valueId: 'useLivingStreetsValue', decimals: 1 }
+      ];
+
+      rangeInputs.forEach(({ id, valueId, decimals }) => {
+        const input = document.getElementById(id);
+        const valueDisplay = document.getElementById(valueId);
+        if (input && valueDisplay) {
+          input.addEventListener('input', () => {
+            const value = parseFloat(input.value);
+            valueDisplay.textContent = decimals === 0 ? value.toFixed(0) : value.toFixed(decimals);
+          });
+        }
+      });
+    }
+
+    setupRangeInputs();
+    
+    // Create route info panel function
+    function createRouteInfoPanel(routes) {
+      const infoHtml = `
+        <div style="background: white; padding: 10px; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); max-height: 300px; overflow-y: auto;">
+          <h3 style="margin: 0 0 10px 0; font-size: 14px;">Routes (${routes.length})</h3>
+          ${routes.map((route, index) => {
+            // Handle both route.legs array and direct leg object
+            const leg = Array.isArray(route.legs) ? route.legs[0] : route.legs;
+            if (!leg) return '';
+            
+            const summary = leg.summary || {};
+            const distance = (summary.length || 0).toFixed(2);
+            const time = Math.round((summary.time || 0) / 60);
+            const color = routeColors[index] || '#808080';
+            const isOptimal = index === 0;
+            const routeName = isOptimal ? 'Optimal' : `Alt ${index}`;
+            
+            return `
+              <div style="
+                padding: 8px; 
+                margin: 5px 0; 
+                border-left: 4px solid ${color}; 
+                background: ${isOptimal ? '#f0f0f0' : '#fff'};
+                cursor: pointer;
+                border-radius: 3px;
+              " 
+              onclick="highlightRoute(${index})"
+              onmouseover="this.style.background='#e8e8e8'"
+              onmouseout="this.style.background='${isOptimal ? '#f0f0f0' : '#fff'}'">
+                <strong>${routeName}</strong><br>
+                <span style="font-size: 12px; color: #666;">
+                  ${distance} km • ${time} min
+                </span>
+              </div>
+            `;
+          }).filter(html => html !== '').join('')}
+        </div>
+      `;
+      
+      routeInfoPanel = L.control({ position: 'topright' });
+      routeInfoPanel.onAdd = function() {
+        const div = L.DomUtil.create('div', 'route-info-panel');
+        div.innerHTML = infoHtml;
+        L.DomEvent.disableClickPropagation(div);
+        return div;
+      };
+      routeInfoPanel.addTo(map);
+    }
+    
+    // Highlight route function (accessible globally)
+    window.highlightRoute = function(index) {
+      routeLayers.forEach((layer, i) => {
+        if (i === index) {
+          layer.setStyle({ weight: 6, opacity: 1.0 });
+          layer.bringToFront();
+          map.fitBounds(layer.getBounds(), { padding: [50, 50] });
+        } else {
+          layer.setStyle({ weight: 3, opacity: 0.4 });
+        }
+      });
+    };
+
+    // Marker icon configurations
+    const startIcon = L.icon({
+      iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
+      shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+      iconSize: [25, 41],
+      iconAnchor: [12, 41],
+      popupAnchor: [1, -34],
+      shadowSize: [41, 41]
+    });
+
+    const endIcon = L.icon({
+      iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+      shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+      iconSize: [25, 41],
+      iconAnchor: [12, 41],
+      popupAnchor: [1, -34],
+      shadowSize: [41, 41]
+    });
+
+    // Update start marker on map
+    function updateStartMarker(lat, lon, showPopup = true) {
+      // Remove existing start marker
+      if (startMarker) {
+        map.removeLayer(startMarker);
+      }
+
+      // Create new start marker
+      startMarker = L.marker([lat, lon], { icon: startIcon }).addTo(map);
+      startMarker.bindPopup('Start Point<br>' + lat.toFixed(6) + ', ' + lon.toFixed(6));
+      
+      // Show popup temporarily if requested
+      if (showPopup) {
+        startMarker.openPopup();
+        setTimeout(() => startMarker.closePopup(), 2000);
+      }
+      
+      // Update coordinates
+      startCoords = { lat, lon };
+      
+      // Update input field
+      document.getElementById('start').value = `${lat.toFixed(6)},${lon.toFixed(6)}`;
+    }
+
+    // Update end marker on map
+    function updateEndMarker(lat, lon, showPopup = true) {
+      // Remove existing end marker
+      if (endMarker) {
+        map.removeLayer(endMarker);
+      }
+
+      // Create new end marker
+      endMarker = L.marker([lat, lon], { icon: endIcon }).addTo(map);
+      endMarker.bindPopup('End Point<br>' + lat.toFixed(6) + ', ' + lon.toFixed(6));
+      
+      // Show popup temporarily if requested
+      if (showPopup) {
+        endMarker.openPopup();
+        setTimeout(() => endMarker.closePopup(), 2000);
+      }
+      
+      // Update coordinates
+      endCoords = { lat, lon };
+      
+      // Update input field
+      document.getElementById('end').value = `${lat.toFixed(6)},${lon.toFixed(6)}`;
+    }
+
+    // Map click handler to set start point
+    // Left click sets start point, Shift+click or right-click sets end point
+    map.on('click', function(e) {
+      const lat = e.latlng.lat;
+      const lon = e.latlng.lng;
+      
+      // Check if Shift key is pressed to set end point
+      if (e.originalEvent.shiftKey) {
+        updateEndMarker(lat, lon);
+        console.log('End point set to:', lat, lon);
+      } else {
+        // Default: set start point
+        updateStartMarker(lat, lon);
+        console.log('Start point set to:', lat, lon);
+      }
+    });
+
+    // Right-click handler to set end point
+    map.on('contextmenu', function(e) {
+      e.originalEvent.preventDefault(); // Prevent default context menu
+      const lat = e.latlng.lat;
+      const lon = e.latlng.lng;
+      
+      updateEndMarker(lat, lon);
+      console.log('End point set to (right-click):', lat, lon);
+    });
+
+    // Initialize markers from input fields on load
+    function initializeMarkersFromInputs() {
+      const startVal = document.getElementById('start').value.trim();
+      const endVal = document.getElementById('end').value.trim();
+
+      if (startVal) {
+        const [sLat, sLon] = startVal.split(',').map(Number);
+        if (!isNaN(sLat) && !isNaN(sLon)) {
+          updateStartMarker(sLat, sLon, false); // Don't show popup on initialization
+        }
+      }
+
+      if (endVal) {
+        const [eLat, eLon] = endVal.split(',').map(Number);
+        if (!isNaN(eLat) && !isNaN(eLon)) {
+          updateEndMarker(eLat, eLon, false); // Don't show popup on initialization
+        }
+      }
+    }
+
+    // Initialize markers when page loads
+    initializeMarkersFromInputs();
+
+    // Update end marker when end input changes
+    document.getElementById('end').addEventListener('change', function() {
+      const endVal = this.value.trim();
+      if (endVal) {
+        const [eLat, eLon] = endVal.split(',').map(Number);
+        if (!isNaN(eLat) && !isNaN(eLon)) {
+          updateEndMarker(eLat, eLon, false); // Don't show popup on manual input
+        }
+      }
+    });
+
+    // Update start marker when start input changes
+    document.getElementById('start').addEventListener('change', function() {
+      const startVal = this.value.trim();
+      if (startVal) {
+        const [sLat, sLon] = startVal.split(',').map(Number);
+        if (!isNaN(sLat) && !isNaN(sLon)) {
+          updateStartMarker(sLat, sLon, false); // Don't show popup on manual input
+        }
+      }
+    });
+
+    // Valhalla polyline (precision 6) decode function
+    function decode(val) {
+      let idx = 0, lat = 0, lng = 0, coordinates = [];
+      const len = val.length;
+      while (idx < len) {
+        let b, shift = 0, result = 0;
+        do {
+          b = val.charCodeAt(idx++) - 63;
+          result |= (b & 0x1f) << shift;
+          shift += 5;
+        } while (b >= 0x20);
+        const dlat = (result & 1) ? ~(result >> 1) : (result >> 1);
+        lat += dlat;
+
+        shift = 0;
+        result = 0;
+        do {
+          b = val.charCodeAt(idx++) - 63;
+          result |= (b & 0x1f) << shift;
+          shift += 5;
+        } while (b >= 0x20);
+        const dlng = (result & 1) ? ~(result >> 1) : (result >> 1);
+        lng += dlng;
+
+        // Valhalla uses 1e6 precision
+        coordinates.push([lat / 1e6, lng / 1e6]);
+      }
+      return coordinates;
+    }
+
+    // Collect costing options
+    function getCostingOptions() {
+      const pedestrianType = document.getElementById('pedestrianType').value;
+      
+      const options = {
+        type: pedestrianType,
+        walking_speed: parseFloat(document.getElementById('walkingSpeed').value),
+        max_distance: parseInt(document.getElementById('maxDistance').value),
+        step_penalty: parseFloat(document.getElementById('stepPenalty').value),
+        elevator_penalty: parseFloat(document.getElementById('elevatorPenalty').value),
+        gate_penalty: parseFloat(document.getElementById('gatePenalty').value),
+        service_penalty: parseFloat(document.getElementById('servicePenalty').value),
+        country_crossing_penalty: parseFloat(document.getElementById('countryCrossingPenalty').value),
+        walkway_factor: parseFloat(document.getElementById('walkwayFactor').value),
+        sidewalk_factor: parseFloat(document.getElementById('sidewalkFactor').value),
+        alley_factor: parseFloat(document.getElementById('alleyFactor').value),
+        driveway_factor: parseFloat(document.getElementById('drivewayFactor').value),
+        mode_factor: parseFloat(document.getElementById('modeFactor').value),
+        max_grade: parseInt(document.getElementById('maxGrade').value),
+        use_hills: parseFloat(document.getElementById('useHills').value),
+        max_hiking_difficulty: parseInt(document.getElementById('maxHikingDifficulty').value),
+        transit_start_end_max_distance: parseInt(document.getElementById('transitStartEndMaxDistance').value),
+        transit_transfer_max_distance: parseInt(document.getElementById('transitTransferMaxDistance').value),
+        use_ferry: parseFloat(document.getElementById('useFerry').value),
+        use_living_streets: parseFloat(document.getElementById('useLivingStreets').value)
+      };
+
+      return options;
+    }
+
+    // Route button click handler
+    document.getElementById('routeBtn').onclick = async () => {
+      // Use marker coordinates if available, otherwise use input field values
+      let sLat, sLon, eLat, eLon;
+      
+      if (startCoords) {
+        sLat = startCoords.lat;
+        sLon = startCoords.lon;
+      } else {
+        const startVal = document.getElementById('start').value.trim();
+        [sLat, sLon] = startVal.split(',').map(Number);
+      }
+      
+      if (endCoords) {
+        eLat = endCoords.lat;
+        eLon = endCoords.lon;
+      } else {
+        const endVal = document.getElementById('end').value.trim();
+        [eLat, eLon] = endVal.split(',').map(Number);
+      }
+
+      // Validate coordinates
+      if (isNaN(sLat) || isNaN(sLon) || isNaN(eLat) || isNaN(eLon)) {
+        alert('Please set valid start and end points');
+        return;
+      }
+
+      // Collect costing options
+      const costingOptions = getCostingOptions();
+
+      // Get alternates count
+      const alternates = parseInt(document.getElementById('alternates').value) || 0;
+
+      // Valhalla request payload
+      const body = {
+        locations: [
+          { lat: sLat, lon: sLon },
+          { lat: eLat, lon: eLon }
+        ],
+        costing: "pedestrian",
+        costing_options: {
+          pedestrian: costingOptions
+        },
+        alternates: alternates
+      };
+
+      console.log('Request body:', JSON.stringify(body, null, 2));
+
+      // Resolve server URL from UI
+      const serverUrl = (document.getElementById('server').value || '').trim().replace(/\/$/, '');
+      if (!serverUrl) {
+        alert('Please enter a valid server URL.');
+        return;
+      }
+
+      // Helper: fetch with timeout
+      const fetchWithTimeout = (url, options = {}, timeoutMs = 10000) => {
+        const controller = new AbortController();
+        const id = setTimeout(() => controller.abort(), timeoutMs);
+        return fetch(url, { ...options, signal: controller.signal })
+          .finally(() => clearTimeout(id));
+      };
+
+      // Use GET with JSON query string first; fallback to POST if GET fails
+      const qs = encodeURIComponent(JSON.stringify(body));
+      let res;
+      let lastNetworkError = null;
+      try {
+        res = await fetchWithTimeout(`${serverUrl}/route?json=` + qs, { headers: { 'Accept': 'application/json' } });
+      } catch (err) {
+        lastNetworkError = err;
+      }
+
+      if (!res) {
+        try {
+          res = await fetchWithTimeout(`${serverUrl}/route`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify(body)
+          });
+        } catch (postErr) {
+          const netMsg = lastNetworkError ? lastNetworkError.message : 'GET failed';
+          alert('Could not find route: Failed to fetch.\n\nChecks:\n- Is Valhalla running at ' + serverUrl + '?\n- Is the /route endpoint enabled?\n- CORS may be blocking the request when opened from file://\n\nDetails:\nGET: ' + netMsg + '\nPOST: ' + postErr.message);
+          return;
+        }
+      }
+
+      try {
+        if (!res.ok) {
+          const text = await res.text();
+          let msg = `HTTP ${res.status} ${res.statusText}`;
+          if (res.status === 404) {
+            msg = `HTTP 404 Not Found. Verify server URL (${serverUrl}) and /route endpoint.`;
+          } else if (res.status === 500) {
+            msg = `HTTP 500 Server Error: ${text.substring(0, 200)}`;
+          }
+        
+          throw new Error(msg);
+        }
+
+        const data = await res.json();
+
+        if (data.error) {
+          alert('Error: ' + data.error);
+          return;
+        }
+
+        // Clear existing routes
+        routeLayers.forEach(layer => map.removeLayer(layer));
+        routeLayers = [];
+        
+        // Remove route info panel if exists
+        if (routeInfoPanel) {
+          map.removeControl(routeInfoPanel);
+          routeInfoPanel = null;
+        }
+
+        console.log('API Response:', JSON.stringify(data, null, 2));
+
+        // Handle different response structures
+        let routes = [];
+        
+        // Structure 1: data.trip.routes array (all routes in one array)
+        if (data.trip && data.trip.routes && Array.isArray(data.trip.routes)) {
+          routes = data.trip.routes;
+        }
+        // Structure 2: data.trip is the first route, data.alternates contains alternates
+        else if (data.trip && data.trip.legs) {
+          // First route is in data.trip
+          routes.push({ legs: data.trip.legs });
+          
+          // Add alternates if they exist
+          if (data.alternates && Array.isArray(data.alternates)) {
+            data.alternates.forEach(alt => {
+              if (alt.trip && alt.trip.legs) {
+                routes.push({ legs: alt.trip.legs });
+              }
+            });
+          }
+        }
+        // Structure 3: Try data.trip.legs directly (single route)
+        else if (data.trip && data.trip.legs) {
+          routes.push({ legs: data.trip.legs });
+        }
+
+        // Check if we have routes
+        if (routes.length === 0) {
+          console.error('No routes found in response:', data);
+          alert('No routes found. Check console for details.');
+          return;
+        }
+
+        console.log(`Found ${routes.length} route(s)`);
+        const bounds = [];
+        
+        // Draw all routes
+        routes.forEach((route, index) => {
+          // Handle both route.legs array and direct leg object
+          const leg = Array.isArray(route.legs) ? route.legs[0] : route.legs;
+          
+          if (!leg || !leg.shape) {
+            console.warn(`Route ${index} has no valid shape`, leg);
+            return;
+          }
+          
+          const shape = leg.shape;
+          const coords = decode(shape);
+          const color = routeColors[index] || '#808080';
+          const isOptimal = index === 0;
+          
+          // Get route summary
+          const summary = leg.summary || {};
+          const distance = (summary.length || 0).toFixed(2);
+          const time = Math.round((summary.time || 0) / 60);
+          
+          // Create polyline with different styles for optimal vs alternate
+          const polyline = L.polyline(coords, {
+            color: color,
+            weight: isOptimal ? 5 : 4,
+            opacity: 0.8,
+            dashArray: isOptimal ? null : '10, 5'
+          }).addTo(map);
+          
+          // Add popup with route info
+          const routeName = isOptimal ? 'Optimal Route' : `Alternate Route ${index}`;
+          polyline.bindPopup(`
+            <b>${routeName}</b><br>
+            Distance: ${distance} km<br>
+            Time: ${time} minutes<br>
+            Maneuvers: ${leg.maneuvers ? leg.maneuvers.length : 0}
+          `);
+          
+          routeLayers.push(polyline);
+          bounds.push(polyline.getBounds());
+        });
+
+        // Fit map to show all routes
+        if (bounds.length > 0) {
+          const group = new L.featureGroup(routeLayers);
+          map.fitBounds(group.getBounds(), { padding: [50, 50] });
+        }
+        
+        // Create route info panel
+        if (routes.length > 1) {
+          createRouteInfoPanel(routes);
+        }
+      } catch (error) {
+        console.error('Error:', error);
+        const hint = error.name === 'AbortError' ? ' (request timed out)' : '';
+        alert('Could not find route: ' + error.message + hint);
+      }
+    };
+  </script>
+</body>
+</html>
